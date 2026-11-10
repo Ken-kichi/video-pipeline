@@ -155,12 +155,12 @@ def evaluate(script: str, description: str, include_article_link: bool = True) -
         ARTICLE_EVALUATE_CRITERION if include_article_link else ARTICLE_EVALUATE_OMIT_CRITERION
     )
     system = EVALUATE_SYSTEM.format(article_criterion=article_criterion)
-    user = (
-        f"# 動画台本\n\n{script}\n\n# 現在の概要欄テキスト\n\n{description}\n\n"
-        "上記を評価してください。"
-    )
+    prefix = f"# 動画台本\n\n{script}\n\n"
+    user = f"# 現在の概要欄テキスト\n\n{description}\n\n上記を評価してください。"
     # 評価観点は目次の形式・時刻の一致など定型的なチェックが中心なので軽量モデルで足りる
-    return call_json(system, user, model=MODEL_EXTRACT, effort=EFFORT_EXTRACT)
+    return call_json(
+        system, user, model=MODEL_EXTRACT, effort=EFFORT_EXTRACT, cache_prefix=prefix
+    )
 
 
 def revise(
@@ -172,11 +172,14 @@ def revise(
         else "概要文・目次・(使用技術)・ハッシュタグ（元記事の紹介は含めない）"
     )
     system = REVISE_SYSTEM.format(content_desc=content_desc)
+    prefix = f"# 動画台本\n\n{script}\n\n"
     user = (
-        f"# 動画台本\n\n{script}\n\n# 現在の概要欄テキスト\n\n{description}\n\n"
+        f"# 現在の概要欄テキスト\n\n{description}\n\n"
         f"# フィードバック\n\n{feedback}\n\n上記フィードバックを反映して修正してください。"
     )
-    return call_text(system, user, model=MODEL_GENERATE, effort=EFFORT_GENERATE)
+    return call_text(
+        system, user, model=MODEL_GENERATE, effort=EFFORT_GENERATE, cache_prefix=prefix
+    )
 
 
 def run(

@@ -33,6 +33,27 @@ def get_client() -> Anthropic:
     return _client
 
 
+def _build_user_content(user: str, cache_prefix: str | None) -> str | list[dict]:
+    """user本文を組み立てる。cache_prefixがあれば、その末尾にキャッシュ境界を置く。
+
+    プロンプトキャッシュは「tools→system→messages」の先頭から境界までの
+    完全一致で効く。そのため、ループの各回で変わらない部分(元記事・台本など)を
+    cache_prefixとして先頭に渡し、毎回変わる部分(現在の成果物・フィードバック)を
+    userに渡す。キャッシュの読み出しは通常の入力の約10%、書き込みは約125%の単価。
+    境界までがモデルごとの最小トークン数に満たない場合、APIは何もせず通常課金になる。
+    """
+    if not cache_prefix:
+        return user
+    return [
+        {
+            "type": "text",
+            "text": cache_prefix,
+            "cache_control": {"type": "ephemeral"},
+        },
+        {"type": "text", "text": user},
+    ]
+
+
 def _generate_with_truncation_retry(
     system: str,
     user: str,
@@ -40,6 +61,7 @@ def _generate_with_truncation_retry(
     max_tokens: int,
     effort: str | None = None,
     max_attempts: int = 3,
+    cache_prefix: str | None = None,
 ) -> str:
     """max_tokens到達による出力の途中切れを検知し、上限を増やして再生成する。
 
@@ -52,13 +74,14 @@ def _generate_with_truncation_retry(
     # effortは思考の深さと全体のトークン消費を制御する(output_config内で指定する)。
     # 未指定ならキーごと送らず、モデルのデフォルトに任せる
     extra = {"output_config": {"effort": effort}} if effort else {}
+    content = _build_user_content(user, cache_prefix)
     last_text = ""
     for attempt in range(max_attempts):
         with get_client().messages.stream(
             model=model,
             max_tokens=current_max_tokens,
             system=system,
-            messages=[{"role": "user", "content": user}],
+            messages=[{"role": "user", "content": content}],
             **extra,
         ) as stream:
             response = stream.get_final_message()
@@ -90,14 +113,20 @@ def call_text(
     model: str,
     max_tokens: int = MAX_TOKENS,
     effort: str | None = None,
+    cache_prefix: str | None = None,
 ) -> str:
     """Claudeにテキスト生成を依頼し、テキスト本文を返す。
+
+    cache_prefixを渡すと、userの前に連結される形でプロンプトキャッシュの対象になる
+    (ループの各回で同じ内容になる部分だけを渡すこと)。
 
     modelは呼び出し側(各エージェント)が役割に応じて明示的に指定する
     (config.MODEL_GENERATE / MODEL_EVALUATE / MODEL_EXTRACT のいずれか)。
     effortも同様に、役割に対応するconfig.EFFORT_*を呼び出し側が渡す(Noneなら未指定)。
     """
-    return _generate_with_truncation_retry(system, user, model, max_tokens, effort)
+    return _generate_with_truncation_retry(
+        system, user, model, max_tokens, effort, cache_prefix=cache_prefix
+    )
 
 
 def _strip_code_fence(text: str) -> str:
@@ -138,6 +167,7 @@ def call_json(
     max_tokens: int = MAX_TOKENS,
     retries: int = 2,
     effort: str | None = None,
+    cache_prefix: str | None = None,
 ) -> dict:
     """Claudeに『JSONのみ』を返すよう依頼し、パース済みdictを返す。
 
@@ -154,7 +184,12 @@ def call_json(
     last_raw = ""
     for attempt in range(retries + 1):
         raw = call_text(
-            full_system, current_user, model=model, max_tokens=max_tokens, effort=effort
+            full_system,
+            current_user,
+            model=model,
+            max_tokens=max_tokens,
+            effort=effort,
+            cache_prefix=cache_prefix,
         )
         last_raw = raw
         cleaned = _strip_code_fence(raw)

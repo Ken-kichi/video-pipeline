@@ -222,22 +222,34 @@ def evaluate(
     article_text: str, script: str, slides: list[dict], asset_summary: str = ""
 ) -> dict:
     asset_block = f"\n\n{asset_summary}\n" if asset_summary else ""
-    user = (
-        f"# 元記事\n\n{article_text}\n\n# 動画台本\n\n{script}\n{asset_block}\n"
-        f"# 現在のスライド内容\n\n{_slides_to_text(slides)}\n\n上記を評価してください。"
+    # 元記事・台本・素材一覧はループの各回で不変なのでキャッシュ対象にする
+    prefix = f"# 元記事\n\n{article_text}\n\n# 動画台本\n\n{script}\n{asset_block}\n"
+    user = f"# 現在のスライド内容\n\n{_slides_to_text(slides)}\n\n上記を評価してください。"
+    return call_json(
+        EVALUATE_SYSTEM,
+        user,
+        model=MODEL_EVALUATE,
+        effort=EFFORT_EVALUATE,
+        cache_prefix=prefix,
     )
-    return call_json(EVALUATE_SYSTEM, user, model=MODEL_EVALUATE, effort=EFFORT_EVALUATE)
 
 
 def revise(
     script: str, slides: list[dict], feedback: str, asset_summary: str = ""
 ) -> list[dict]:
     asset_block = f"\n\n{asset_summary}\n" if asset_summary else ""
+    prefix = f"# 動画台本\n\n{script}\n{asset_block}\n"
     user = (
-        f"# 動画台本\n\n{script}\n{asset_block}\n# 現在のスライド内容\n\n{_slides_to_text(slides)}\n\n"
+        f"# 現在のスライド内容\n\n{_slides_to_text(slides)}\n\n"
         f"# フィードバック\n\n{feedback}\n\n上記フィードバックを反映してスライド内容を修正してください。"
     )
-    result = call_json(REVISE_SYSTEM, user, model=MODEL_GENERATE, effort=EFFORT_GENERATE)
+    result = call_json(
+        REVISE_SYSTEM,
+        user,
+        model=MODEL_GENERATE,
+        effort=EFFORT_GENERATE,
+        cache_prefix=prefix,
+    )
     return result["slides"]
 
 

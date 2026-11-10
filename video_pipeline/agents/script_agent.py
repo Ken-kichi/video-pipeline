@@ -362,16 +362,23 @@ def generate(article_text: str, mention_article: bool = True) -> str:
 def evaluate(article_text: str, script: str, mention_article: bool = True) -> dict:
     criterion = f"{ARTICLE_MENTION_EVALUATE_CRITERION}\n" if mention_article else ""
     system = EVALUATE_SYSTEM + criterion + EVALUATE_SYSTEM_FOOTER
-    user = f"# 元記事\n\n{article_text}\n\n# 台本\n\n{script}\n\n上記の台本を評価してください。"
-    return call_json(system, user, model=MODEL_EVALUATE, effort=EFFORT_EVALUATE)
+    # 元記事はループの各回で不変なのでキャッシュ対象にする(台本だけが毎回変わる)
+    prefix = f"# 元記事\n\n{article_text}\n\n"
+    user = f"# 台本\n\n{script}\n\n上記の台本を評価してください。"
+    return call_json(
+        system, user, model=MODEL_EVALUATE, effort=EFFORT_EVALUATE, cache_prefix=prefix
+    )
 
 
 def revise(article_text: str, script: str, feedback: str) -> str:
+    prefix = f"# 元記事\n\n{article_text}\n\n"
     user = (
-        f"# 元記事\n\n{article_text}\n\n# 現在の台本\n\n{script}\n\n"
+        f"# 現在の台本\n\n{script}\n\n"
         f"# フィードバック\n\n{feedback}\n\n上記フィードバックを反映して台本を修正してください。"
     )
-    return call_text(REVISE_SYSTEM, user, model=MODEL_GENERATE, effort=EFFORT_GENERATE)
+    return call_text(
+        REVISE_SYSTEM, user, model=MODEL_GENERATE, effort=EFFORT_GENERATE, cache_prefix=prefix
+    )
 
 
 def run(article_text: str, mention_article: bool = True) -> tuple[str, int, list[dict]]:
