@@ -955,10 +955,11 @@ ffmpeg -filters | grep ass   # ass / subtitles が表示されればOK
 - スライド数が多い記事ではJSON応答が長くなり、`max_tokens`に到達して出力が
   途中で切れることがあった。`claude_client.py`がレスポンスの`stop_reason`を
   見て自動的にトークン上限を倍増しながら再生成するようにして対処している
-  （`MAX_TOKENS_CEILING`まで。現在は`config.MAX_TOKENS`・`MAX_TOKENS_CEILING`
-  ともに20000（非ストリーミングAPIの上限21333未満に収め、ストリーミング対応を
-  避けるための値）。それでも切れる場合は警告を出しつつ不完全な内容のまま
-  処理を続ける）
+  （`MAX_TOKENS_CEILING`まで。現在は`config.MAX_TOKENS`が40000、
+  `MAX_TOKENS_CEILING`が64000。ストリーミングAPIで呼び出しているため、
+  非ストリーミングAPIの上限21333は適用されない。最初の生成が打ち切られて
+  生成し直すと出力トークンが二重に課金されるため、初期値を大きめにしている。
+  それでも切れる場合は警告を出しつつ不完全な内容のまま処理を続ける）
 
 - `pipeline.run_pipeline()`は`pregenerated_script`引数で、台本エージェントの
   生成→評価→修正ループを丸ごとスキップし、既に確定済みの台本テキストを
