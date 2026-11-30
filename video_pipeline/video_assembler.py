@@ -81,6 +81,9 @@ CHARACTER_MARGIN_X = 40
 # code/diagramスライドの表示領域と被らないよう、やや小さめにしている
 # (実際にキャラクターが字幕・スライド内容と重なる不具合が起きたため)。
 CHARACTER_VIDEO_HEIGHT = 300
+# 左右反転して合成するキャラクター。つむぎの素材は画面左下に置くと外側(左)を
+# 向いて見えるため、反転して右下のずんだもんと向き合わせる。
+CHARACTER_MIRRORED = {"つむぎ"}
 
 VIDEO_WIDTH = 1920
 VIDEO_HEIGHT = 1080
@@ -107,7 +110,12 @@ MIN_SLIDE_DURATION_SECONDS = 0.5
 # 見える不具合が実際にあった(表示30秒超のスライドでズーム速度が8秒スライドの
 # 1/4以下になっていた)。速度を固定することで表示時間によらず同じ体感速度を保ち、
 # SLIDE_ZOOM_MAX_SCALEで長時間スライドでもズームしすぎない上限を設ける。
-SLIDE_ZOOM_ENABLED = True
+#
+# ただし現在はデフォルトで無効にしている。zoompanは切り出し位置を整数ピクセルに
+# 丸めるため、この遅いズームではアップスケールしても画面が小刻みに前後し、
+# 「スライドががくがく動いて見づらい」状態になる(視聴者コメントを受け、
+# フレーム間の移動量を測定して確認した)。
+SLIDE_ZOOM_ENABLED = False
 SLIDE_ZOOM_RATE_PER_SECOND = 0.006  # 1秒あたりのズーム倍率増加量(0.6%/秒)
 SLIDE_ZOOM_MAX_SCALE = 1.15  # 表示時間がどれだけ長くても、これ以上はズームしない
 # zoompanフィルタは入力解像度が低いとガタつくため、いったん高解像度に
@@ -177,6 +185,12 @@ def _group_non_neutral_emotion_intervals(
         bucket["closed"].append((item.start, item.end))
         bucket["open"].extend(item.mouth_open_intervals or [(item.start, item.end)])
     return grouped
+
+
+def character_filter(speaker: str, height: int) -> str:
+    """立ち絵をoverlayする前にかけるffmpegフィルタ(高さ合わせ+必要なら左右反転)。"""
+    scale = f"scale=-2:{height}"
+    return f"hflip,{scale}" if speaker in CHARACTER_MIRRORED else scale
 
 
 def build_enable_expr(intervals: list[tuple[float, float]]) -> str:
@@ -1087,10 +1101,10 @@ def assemble_video(
         closed_scaled_label = f"charc{closed_idx}"
         open_scaled_label = f"charo{open_idx}"
         filter_stages.append(
-            f"[{closed_idx}:v]scale=-2:{CHARACTER_VIDEO_HEIGHT}[{closed_scaled_label}]"
+            f"[{closed_idx}:v]{character_filter(speaker, CHARACTER_VIDEO_HEIGHT)}[{closed_scaled_label}]"
         )
         filter_stages.append(
-            f"[{open_idx}:v]scale=-2:{CHARACTER_VIDEO_HEIGHT}[{open_scaled_label}]"
+            f"[{open_idx}:v]{character_filter(speaker, CHARACTER_VIDEO_HEIGHT)}[{open_scaled_label}]"
         )
 
         bg_closed_label = f"bg{input_index}c"
@@ -1135,10 +1149,10 @@ def assemble_video(
             closed_e_label = f"chare{closed_e_idx}"
             open_e_label = f"chare{open_e_idx}"
             filter_stages.append(
-                f"[{closed_e_idx}:v]scale=-2:{CHARACTER_VIDEO_HEIGHT}[{closed_e_label}]"
+                f"[{closed_e_idx}:v]{character_filter(speaker, CHARACTER_VIDEO_HEIGHT)}[{closed_e_label}]"
             )
             filter_stages.append(
-                f"[{open_e_idx}:v]scale=-2:{CHARACTER_VIDEO_HEIGHT}[{open_e_label}]"
+                f"[{open_e_idx}:v]{character_filter(speaker, CHARACTER_VIDEO_HEIGHT)}[{open_e_label}]"
             )
 
             # emotion側もclosed/open(別々の立ち絵素材)を排他的な区間にする

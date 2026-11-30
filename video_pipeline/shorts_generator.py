@@ -46,9 +46,11 @@ from PIL import Image, ImageDraw, ImageFont
 from video_pipeline import character_emotion_assets
 from video_pipeline.video_assembler import (
     CHARACTER_PREFIXES,
+    SLIDE_ZOOM_ENABLED,
     VIDEO_FPS,
     append_overlay_stage,
     character_asset_paths,
+    character_filter,
     subtract_ranges,
 )
 
@@ -388,7 +390,7 @@ def _render_slide_text_zoom_clip(
 def _build_static_slide_text_clip(
     image_path: Path, duration: float, output_path: Path, fps: int = VIDEO_FPS
 ) -> Path:
-    """ズーム生成に失敗した場合のフォールバック用に、無ズームの静止表示クリップを作る。"""
+    """無ズームの静止表示クリップを作る(ズーム無効時と、ズーム生成失敗時に使う)。"""
     _run_ffmpeg(
         [
             "-loop",
@@ -417,9 +419,9 @@ def _build_slide_text_video(
 ) -> Path:
     """シーンごとのスライド見出し・箇条書きを、切り替わる縦長映像として書き出す。
 
-    各シーンの文字カードにはゆっくりとしたズームイン(Ken Burns風)を常時
-    かける。シーンが切り替わっても、1枚のカードがその表示時間中ずっと
-    完全に無変化だと画面が止まっているように見えてしまうため。
+    video_assembler.SLIDE_ZOOM_ENABLEDがTrueの場合だけ、各シーンの文字カードに
+    ゆっくりとしたズームイン(Ken Burns風)をかける。デフォルトは本編と同じく
+    静止表示(無効にしている理由はSLIDE_ZOOM_ENABLEDのコメント参照)。
     """
     clips_dir = work_dir / "_shorts_slide_clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
@@ -454,15 +456,18 @@ def _build_slide_text_video(
         image_path = clips_dir / f"slide_{i:03d}.png"
         image.save(image_path)
         clip_path = clips_dir / f"slide_{i:03d}.mp4"
-        try:
-            _render_slide_text_zoom_clip(
-                image_path, clip_duration, clip_path, SHORTS_WIDTH, SLIDE_AREA_HEIGHT
-            )
-        except Exception as exc:  # noqa: BLE001 1枚の失敗で全体を止めない
-            print(
-                f"  [警告] シーン{i}の文字カードのズーム生成に失敗したため、"
-                f"静止表示にフォールバックします: {exc}"
-            )
+        if SLIDE_ZOOM_ENABLED:
+            try:
+                _render_slide_text_zoom_clip(
+                    image_path, clip_duration, clip_path, SHORTS_WIDTH, SLIDE_AREA_HEIGHT
+                )
+            except Exception as exc:  # noqa: BLE001 1枚の失敗で全体を止めない
+                print(
+                    f"  [警告] シーン{i}の文字カードのズーム生成に失敗したため、"
+                    f"静止表示にフォールバックします: {exc}"
+                )
+                _build_static_slide_text_clip(image_path, clip_duration, clip_path)
+        else:
             _build_static_slide_text_clip(image_path, clip_duration, clip_path)
         clip_paths.append(clip_path)
 
@@ -623,8 +628,8 @@ def _build_character_video(
 
         closed_label = f"c{stage}"
         open_label = f"o{stage}"
-        filter_stages.append(f"[{closed_idx}:v]scale=-2:{CHARACTER_SHORTS_HEIGHT}[{closed_label}]")
-        filter_stages.append(f"[{open_idx}:v]scale=-2:{CHARACTER_SHORTS_HEIGHT}[{open_label}]")
+        filter_stages.append(f"[{closed_idx}:v]{character_filter(speaker, CHARACTER_SHORTS_HEIGHT)}[{closed_label}]")
+        filter_stages.append(f"[{open_idx}:v]{character_filter(speaker, CHARACTER_SHORTS_HEIGHT)}[{open_label}]")
 
         prefix = CHARACTER_PREFIXES.get(speaker, speaker)
         # 対応する立ち絵素材(closed/openとも)が実際に用意できる感情だけを
@@ -698,8 +703,8 @@ def _build_character_video(
 
             closed_e_label = f"{stage}e{emotion}c"
             open_e_label = f"{stage}e{emotion}o"
-            filter_stages.append(f"[{closed_e_idx}:v]scale=-2:{CHARACTER_SHORTS_HEIGHT}[{closed_e_label}]")
-            filter_stages.append(f"[{open_e_idx}:v]scale=-2:{CHARACTER_SHORTS_HEIGHT}[{open_e_label}]")
+            filter_stages.append(f"[{closed_e_idx}:v]{character_filter(speaker, CHARACTER_SHORTS_HEIGHT)}[{closed_e_label}]")
+            filter_stages.append(f"[{open_e_idx}:v]{character_filter(speaker, CHARACTER_SHORTS_HEIGHT)}[{open_e_label}]")
 
             # emotion側もclosed/open(別々の立ち絵素材)を排他的な区間にする
             # (video_assembler.subtract_rangesのdocstring参照)。
